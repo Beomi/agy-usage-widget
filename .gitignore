@@ -1,0 +1,8 @@
+.build/
+build/
+dist/
+AgyUsageWidget.xcodeproj/
+.DS_Store
+*.xcuserdata
+*.xcuserstate
+*.dSYM

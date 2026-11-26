@@ -1,0 +1,76 @@
+name: AgyUsageWidget
+options:
+  bundleIdPrefix: com.beomi
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    DEAD_CODE_STRIPPING: YES
+    SWIFT_STRICT_CONCURRENCY: minimal
+  configs:
+    Debug:
+      SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+    Release:
+      SWIFT_OPTIMIZATION_LEVEL: "-O"
+      LLVM_LTO: NO
+
+targets:
+  AgyUsageWidget:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/AgyUsageCore
+      - path: Sources/AgyUsageApp
+    info:
+      path: Config/App-Info.plist
+    entitlements:
+      path: Config/MainApp.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.beomi.AgyUsageWidget
+        PRODUCT_NAME: AgyUsageWidget
+        INFOPLIST_FILE: Config/App-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/MainApp.entitlements
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+    dependencies:
+      - target: AgyUsageWidgetExtension
+        embed: true
+      - sdk: libsqlite3.tbd
+      - sdk: WidgetKit.framework
+      - sdk: ServiceManagement.framework
+
+  AgyUsageWidgetExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Sources/AgyUsageCore/Models
+      - path: Sources/AgyUsageCore/Storage
+      - path: Sources/AgyUsageWidgetExtension
+    info:
+      path: Config/Widget-Info.plist
+    entitlements:
+      path: Config/WidgetExtension.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.beomi.AgyUsageWidget.WidgetExtension
+        PRODUCT_NAME: AgyUsageWidgetExtension
+        INFOPLIST_FILE: Config/Widget-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Config/WidgetExtension.entitlements
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+          - "@executable_path/../../../../Frameworks"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
