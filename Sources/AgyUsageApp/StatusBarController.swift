@@ -8,6 +8,7 @@ import SwiftUI
 final class StatusBarController: NSObject, NSPopoverDelegate {
     private let statusItem: NSStatusItem
     private let monitor: UsageMonitor
+    private let updater: AutoUpdateController
     private let onToggleFloatingWidget: () -> Void
     private let onQuit: () -> Void
     private var popover: NSPopover?
@@ -15,10 +16,12 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     init(
         monitor: UsageMonitor,
+        updater: AutoUpdateController,
         onToggleFloatingWidget: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
         self.monitor = monitor
+        self.updater = updater
         self.onToggleFloatingWidget = onToggleFloatingWidget
         self.onQuit = onQuit
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -113,6 +116,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
         let rootView = PopoverView(
             monitor: monitor,
+            updater: updater,
             initialShowSettings: showSettings,
             onToggleFloatingWidget: onToggleFloatingWidget,
             onQuit: onQuit

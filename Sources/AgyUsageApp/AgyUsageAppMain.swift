@@ -19,6 +19,7 @@ enum AgyUsageAppMain {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let monitor = UsageMonitor()
+    private let updater = AutoUpdateController()
     private var statusBarController: StatusBarController?
     private var floatingWidgetController: FloatingWidgetController?
     private var settingsCancellable: AnyCancellable?
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusBarController = StatusBarController(
             monitor: monitor,
+            updater: updater,
             onToggleFloatingWidget: { [weak self] in
                 self?.toggleFloatingWidget()
             },
@@ -60,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] settings in
                 guard let self else { return }
                 self.floatingWidgetController?.setVisible(settings.showFloatingWidget)
+                self.updater.setAutoUpdateEnabled(settings.autoUpdateEnabled)
                 self.statusBarController?.update(
                     snapshot: self.monitor.snapshot,
                     showPercentage: settings.showPercentageInMenuBar
@@ -83,15 +86,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.monitor.resumeFromWake()
+                self?.updater.checkForUpdatesIfWeeklyDue()
             }
         }
 
         monitor.start()
+        updater.start(autoUpdateEnabled: monitor.settings.autoUpdateEnabled)
         configureOptionalBenchmarkExit()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         monitor.stop()
+        updater.stop()
         let wsCenter = NSWorkspace.shared.notificationCenter
         if let sleepObserver { wsCenter.removeObserver(sleepObserver) }
         if let wakeObserver { wsCenter.removeObserver(wakeObserver) }

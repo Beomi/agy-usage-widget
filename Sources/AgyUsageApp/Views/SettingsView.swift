@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @ObservedObject var monitor: UsageMonitor
+    @ObservedObject var updater: AutoUpdateController
 
     @State private var clientIdInput: String = ""
     @State private var clientSecretInput: String = ""
@@ -236,6 +237,34 @@ struct SettingsView: View {
                         launchAtLogin = (SMAppService.mainApp.status == .enabled)
                     }
                 }
+
+            Divider()
+
+            Toggle("Auto-update from GitHub Releases (weekly & on launch)", isOn: Binding(
+                get: { monitor.settings.autoUpdateEnabled },
+                set: { val in monitor.updateSettings { $0.autoUpdateEnabled = val } }
+            ))
+            .font(.system(size: 11.5))
+            .toggleStyle(.checkbox)
+
+            HStack(spacing: 8) {
+                Text("Version v\(updater.currentVersionString)")
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(updater.isChecking ? "Checking…" : (updater.isInstalling ? "Updating…" : "Check Now")) {
+                    updater.checkForUpdatesNow()
+                }
+                .controlSize(.small)
+                .disabled(updater.isChecking || updater.isInstalling)
+            }
+
+            if let status = updater.statusMessage {
+                Text(status)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(10)
         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))

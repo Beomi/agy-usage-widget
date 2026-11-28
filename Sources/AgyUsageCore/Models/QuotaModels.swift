@@ -277,6 +277,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var customUserAgent: String
     public var showFloatingWidget: Bool
     public var showPercentageInMenuBar: Bool
+    public var autoUpdateEnabled: Bool
 
     public init(
         authMode: AuthMode = .computerAuto,
@@ -287,7 +288,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         customProjectId: String = "",
         customUserAgent: String = "antigravity/2.24.0 macos/arm64",
         showFloatingWidget: Bool = false,
-        showPercentageInMenuBar: Bool = true
+        showPercentageInMenuBar: Bool = true,
+        autoUpdateEnabled: Bool = true
     ) {
         self.authMode = authMode
         self.computerSource = computerSource
@@ -298,6 +300,35 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.customUserAgent = customUserAgent
         self.showFloatingWidget = showFloatingWidget
         self.showPercentageInMenuBar = showPercentageInMenuBar
+        self.autoUpdateEnabled = autoUpdateEnabled
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case authMode
+        case computerSource
+        case allowSystemKeychainLookup
+        case pollingIntervalSeconds
+        case endpointChannel
+        case customProjectId
+        case customUserAgent
+        case showFloatingWidget
+        case showPercentageInMenuBar
+        case autoUpdateEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = AppSettings()
+        self.authMode = try container.decodeIfPresent(AuthMode.self, forKey: .authMode) ?? defaults.authMode
+        self.computerSource = try container.decodeIfPresent(ComputerAuthSource.self, forKey: .computerSource) ?? defaults.computerSource
+        self.allowSystemKeychainLookup = try container.decodeIfPresent(Bool.self, forKey: .allowSystemKeychainLookup) ?? defaults.allowSystemKeychainLookup
+        self.pollingIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .pollingIntervalSeconds) ?? defaults.pollingIntervalSeconds
+        self.endpointChannel = try container.decodeIfPresent(EndpointChannel.self, forKey: .endpointChannel) ?? defaults.endpointChannel
+        self.customProjectId = try container.decodeIfPresent(String.self, forKey: .customProjectId) ?? defaults.customProjectId
+        self.customUserAgent = try container.decodeIfPresent(String.self, forKey: .customUserAgent) ?? defaults.customUserAgent
+        self.showFloatingWidget = try container.decodeIfPresent(Bool.self, forKey: .showFloatingWidget) ?? defaults.showFloatingWidget
+        self.showPercentageInMenuBar = try container.decodeIfPresent(Bool.self, forKey: .showPercentageInMenuBar) ?? defaults.showPercentageInMenuBar
+        self.autoUpdateEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? defaults.autoUpdateEnabled
     }
 
     public static func load(from defaults: UserDefaults = .standard) -> AppSettings {

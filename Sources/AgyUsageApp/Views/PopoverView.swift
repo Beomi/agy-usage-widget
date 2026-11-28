@@ -6,17 +6,20 @@ import SwiftUI
 
 struct PopoverView: View {
     @ObservedObject var monitor: UsageMonitor
+    @ObservedObject var updater: AutoUpdateController
     @State private var showSettings: Bool
     private let onToggleFloatingWidget: () -> Void
     private let onQuit: () -> Void
 
     init(
         monitor: UsageMonitor,
+        updater: AutoUpdateController,
         initialShowSettings: Bool = false,
         onToggleFloatingWidget: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
         self.monitor = monitor
+        self.updater = updater
         self._showSettings = State(initialValue: initialShowSettings)
         self.onToggleFloatingWidget = onToggleFloatingWidget
         self.onQuit = onQuit
@@ -28,7 +31,7 @@ struct PopoverView: View {
             Divider()
 
             if showSettings {
-                SettingsView(monitor: monitor)
+                SettingsView(monitor: monitor, updater: updater)
             } else {
                 mainQuotaBody
             }
