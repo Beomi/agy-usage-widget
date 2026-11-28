@@ -11,10 +11,26 @@ final class FloatingWidgetController: NSObject, NSWindowDelegate {
 
     private let monitor: UsageMonitor
     private var panel: NSPanel?
+    private var screenObserver: NSObjectProtocol?
 
     init(monitor: UsageMonitor) {
         self.monitor = monitor
         super.init()
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.ensurePanelOnScreen()
+            }
+        }
+    }
+
+    deinit {
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
     }
 
     func setVisible(_ visible: Bool) {
@@ -27,6 +43,7 @@ final class FloatingWidgetController: NSObject, NSWindowDelegate {
 
     private func showPanel() {
         if let panel {
+            ensurePanelOnScreen()
             panel.orderFront(nil)
             return
         }
@@ -87,19 +104,78 @@ final class FloatingWidgetController: NSObject, NSWindowDelegate {
         }
     }
 
+    private func ensurePanelOnScreen() {
+        guard let panel else { return }
+        let frame = panel.frame
+        let resolved = resolvedOrigin(saved: frame.origin, size: frame.size)
+        if abs(resolved.x - frame.origin.x) > 0.5 || abs(resolved.y - frame.origin.y) > 0.5 {
+            panel.setFrameOrigin(resolved)
+            saveOrigin(resolved)
+        }
+    }
+
     private func savedOrigin(width: CGFloat, height: CGFloat) -> NSPoint {
         let defaults = UserDefaults.standard
+        let size = NSSize(width: width, height: height)
+        let saved: NSPoint?
         if defaults.object(forKey: Self.originXKey) != nil,
            defaults.object(forKey: Self.originYKey) != nil {
-            return NSPoint(
+            saved = NSPoint(
                 x: defaults.double(forKey: Self.originXKey),
                 y: defaults.double(forKey: Self.originYKey)
             )
+        } else {
+            saved = nil
         }
-        let visibleFrame = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        return resolvedOrigin(saved: saved, size: size)
+    }
+
+    private func resolvedOrigin(saved: NSPoint?, size: NSSize) -> NSPoint {
+        let visibleFrames = NSScreen.screens.map(\.visibleFrame)
+        let fallbackFrame = NSScreen.main?.visibleFrame
+            ?? visibleFrames.first
+            ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+
+        if let saved {
+            let candidate = NSRect(origin: saved, size: size)
+            if let bestFrame = bestMatchingVisibleFrame(for: candidate, in: visibleFrames) {
+                return clamp(origin: saved, size: size, into: bestFrame)
+            }
+        }
+
+        let defaultOrigin = NSPoint(
+            x: fallbackFrame.maxX - size.width - 20,
+            y: fallbackFrame.maxY - size.height - 20
+        )
+        return clamp(origin: defaultOrigin, size: size, into: fallbackFrame)
+    }
+
+    private func bestMatchingVisibleFrame(for rect: NSRect, in visibleFrames: [NSRect]) -> NSRect? {
+        var bestFrame: NSRect?
+        var bestArea: CGFloat = 0
+
+        for frame in visibleFrames {
+            let intersection = rect.intersection(frame)
+            guard !intersection.isNull,
+                  intersection.width >= 40,
+                  intersection.height >= 40 else {
+                continue
+            }
+            let area = intersection.width * intersection.height
+            if area > bestArea {
+                bestArea = area
+                bestFrame = frame
+            }
+        }
+        return bestFrame
+    }
+
+    private func clamp(origin: NSPoint, size: NSSize, into visibleFrame: NSRect) -> NSPoint {
+        let maxX = max(visibleFrame.minX, visibleFrame.maxX - size.width)
+        let maxY = max(visibleFrame.minY, visibleFrame.maxY - size.height)
         return NSPoint(
-            x: visibleFrame.maxX - width - 20,
-            y: visibleFrame.maxY - height - 20
+            x: min(max(origin.x, visibleFrame.minX), maxX),
+            y: min(max(origin.y, visibleFrame.minY), maxY)
         )
     }
 
