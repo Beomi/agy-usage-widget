@@ -185,22 +185,38 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let height: CGFloat = 20
         let ringSize: CGFloat = 18
         let gap: CGFloat = 3.5
+        let labelValueGap: CGFloat = 2.5
 
-        let topText = "\(topPercent)%" as NSString
-        let bottomText = "\(bottomPercent)%" as NSString
-        let topAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold),
+        let topLabel = "5h" as NSString
+        let bottomLabel = "W" as NSString
+        let topValue = "\(topPercent)%" as NSString
+        let bottomValue = "\(bottomPercent)%" as NSString
+
+        let topLabelAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 7.5, weight: .medium),
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.60)
+        ]
+        let bottomLabelAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 7.5, weight: .medium),
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.52)
+        ]
+        let topValueAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.0, weight: .semibold),
             .foregroundColor: NSColor.labelColor
         ]
-        let bottomAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .medium),
-            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.68)
+        let bottomValueAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.0, weight: .medium),
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.76)
         ]
 
-        let topSize = showPercentage ? topText.size(withAttributes: topAttrs) : .zero
-        let bottomSize = showPercentage ? bottomText.size(withAttributes: bottomAttrs) : .zero
-        let textWidth = showPercentage ? ceil(max(topSize.width, bottomSize.width)) : 0
-        let totalWidth = showPercentage ? (ringSize + gap + textWidth) : ringSize
+        let topLabelSize = showPercentage ? topLabel.size(withAttributes: topLabelAttrs) : .zero
+        let bottomLabelSize = showPercentage ? bottomLabel.size(withAttributes: bottomLabelAttrs) : .zero
+        let topValueSize = showPercentage ? topValue.size(withAttributes: topValueAttrs) : .zero
+        let bottomValueSize = showPercentage ? bottomValue.size(withAttributes: bottomValueAttrs) : .zero
+
+        let labelColWidth = showPercentage ? ceil(max(topLabelSize.width, bottomLabelSize.width)) : 0
+        let valueColWidth = showPercentage ? ceil(max(topValueSize.width, bottomValueSize.width)) : 0
+        let totalWidth = showPercentage ? (ringSize + gap + labelColWidth + labelValueGap + valueColWidth) : ringSize
 
         let image = NSImage(size: NSSize(width: totalWidth, height: height), flipped: false) { _ in
             let center = NSPoint(x: ringSize / 2.0, y: height / 2.0)
@@ -252,12 +268,32 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             innerArc.stroke()
 
             if showPercentage {
-                let textX = ringSize + gap
-                // In non-flipped coordinates (y=0 at bottom, y=height at top):
-                let topY = height - topSize.height + 0.5
-                let bottomY: CGFloat = 0.0
-                topText.draw(at: NSPoint(x: textX, y: topY), withAttributes: topAttrs)
-                bottomText.draw(at: NSPoint(x: textX, y: bottomY), withAttributes: bottomAttrs)
+                let labelRightX = ringSize + gap + labelColWidth
+                let valueRightX = labelRightX + labelValueGap + valueColWidth
+
+                // Non-flipped coordinates (y=0 at bottom, y=height at top)
+                let topValueY = height - topValueSize.height + 0.5
+                let bottomValueY: CGFloat = -0.5
+
+                let topLabelY = topValueY + (topValueSize.height - topLabelSize.height) / 2.0 - 0.3
+                let bottomLabelY = bottomValueY + (bottomValueSize.height - bottomLabelSize.height) / 2.0 - 0.3
+
+                topLabel.draw(
+                    at: NSPoint(x: labelRightX - topLabelSize.width, y: topLabelY),
+                    withAttributes: topLabelAttrs
+                )
+                bottomLabel.draw(
+                    at: NSPoint(x: labelRightX - bottomLabelSize.width, y: bottomLabelY),
+                    withAttributes: bottomLabelAttrs
+                )
+                topValue.draw(
+                    at: NSPoint(x: valueRightX - topValueSize.width, y: topValueY),
+                    withAttributes: topValueAttrs
+                )
+                bottomValue.draw(
+                    at: NSPoint(x: valueRightX - bottomValueSize.width, y: bottomValueY),
+                    withAttributes: bottomValueAttrs
+                )
             }
 
             return true
