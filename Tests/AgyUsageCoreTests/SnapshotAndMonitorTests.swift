@@ -48,6 +48,43 @@ final class SnapshotAndMonitorTests: XCTestCase {
         XCTAssertEqual(loaded?.tierName, "Ultra")
     }
 
+    func testHeadlineAndWeeklyBucketSelection() {
+        let dualSnapshot = QuotaSnapshot(
+            authMode: .computerAuto,
+            resolvedSourceLabel: "Antigravity CLI",
+            groups: [
+                QuotaGroup(
+                    id: "gemini",
+                    displayName: "Gemini Models",
+                    buckets: [
+                        QuotaBucket(id: "gemini-5h", label: "5h Limit", remainingFraction: 0.72, window: "5h"),
+                        QuotaBucket(id: "gemini-weekly", label: "Weekly Limit", remainingFraction: 0.41, window: "7d")
+                    ]
+                )
+            ]
+        )
+        XCTAssertEqual(dualSnapshot.fiveHourBucket?.id, "gemini-5h")
+        XCTAssertEqual(dualSnapshot.weeklyBucket?.id, "gemini-weekly")
+        XCTAssertEqual(dualSnapshot.headlineBucket?.id, "gemini-5h")
+        XCTAssertEqual(dualSnapshot.secondaryHeadlineBucket?.id, "gemini-weekly")
+
+        let weeklyOnlySnapshot = QuotaSnapshot(
+            authMode: .computerAuto,
+            resolvedSourceLabel: "Antigravity CLI",
+            groups: [
+                QuotaGroup(
+                    id: "gemini",
+                    displayName: "Gemini Models",
+                    buckets: [
+                        QuotaBucket(id: "gemini-weekly", label: "Weekly Limit", remainingFraction: 0.41, window: "7d")
+                    ]
+                )
+            ]
+        )
+        XCTAssertEqual(weeklyOnlySnapshot.headlineBucket?.id, "gemini-weekly")
+        XCTAssertNil(weeklyOnlySnapshot.secondaryHeadlineBucket)
+    }
+
     @MainActor
     func testUsageMonitorRefreshSuccessAndStaleRetentionOnError() async throws {
         let credPath = tempDir.appendingPathComponent("antigravity-oauth-token")

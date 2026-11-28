@@ -195,33 +195,72 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
         groups.flatMap(\.buckets)
     }
 
+    /// Primary group buckets: prefers Gemini group if present, otherwise all buckets.
+    private var primaryGroupBuckets: [QuotaBucket] {
+        groups
+            .first(where: {
+                $0.id.localizedCaseInsensitiveContains("gemini")
+                    || $0.displayName.localizedCaseInsensitiveContains("gemini")
+            })?
+            .buckets ?? allBuckets
+    }
+
+    /// 5-hour rate-limit bucket, if present.
+    public var fiveHourBucket: QuotaBucket? {
+        let candidates = primaryGroupBuckets
+        return candidates.first(where: Self.isFiveHourBucket)
+            ?? allBuckets.first(where: Self.isFiveHourBucket)
+    }
+
+    /// Weekly (7-day) rate-limit bucket, if present.
+    public var weeklyBucket: QuotaBucket? {
+        let candidates = primaryGroupBuckets
+        return candidates.first(where: Self.isWeeklyBucket)
+            ?? allBuckets.first(where: Self.isWeeklyBucket)
+    }
+
     /// Primary headline bucket: prefers Gemini 5h/primary bucket, otherwise lowest remaining bucket.
     public var headlineBucket: QuotaBucket? {
         let all = allBuckets
         guard !all.isEmpty else { return nil }
 
-        let geminiBuckets = groups
-            .first(where: {
-                $0.id.localizedCaseInsensitiveContains("gemini")
-                    || $0.displayName.localizedCaseInsensitiveContains("gemini")
-            })?
-            .buckets ?? all
-
-        if let fiveHour = geminiBuckets.first(where: {
-            $0.window == "5h"
-                || $0.id.localizedCaseInsensitiveContains("5h")
-                || $0.label.localizedCaseInsensitiveContains("5h")
-                || $0.label.localizedCaseInsensitiveContains("five hour")
-        }) {
+        if let fiveHour = fiveHourBucket {
             return fiveHour
         }
 
+        let geminiBuckets = primaryGroupBuckets
         return geminiBuckets.min(by: { $0.remainingFraction < $1.remainingFraction })
             ?? all.min(by: { $0.remainingFraction < $1.remainingFraction })
     }
 
+    /// Secondary headline bucket for compact dual display (Weekly bucket when distinct from headline).
+    public var secondaryHeadlineBucket: QuotaBucket? {
+        guard let weekly = weeklyBucket else { return nil }
+        if let primary = headlineBucket, primary.id == weekly.id {
+            return nil
+        }
+        return weekly
+    }
+
     public var headlinePercent: Int? {
         headlineBucket?.remainingPercent
+    }
+
+    private static func isFiveHourBucket(_ bucket: QuotaBucket) -> Bool {
+        bucket.window?.lowercased() == "5h"
+            || bucket.id.localizedCaseInsensitiveContains("5h")
+            || bucket.label.localizedCaseInsensitiveContains("5h")
+            || bucket.label.localizedCaseInsensitiveContains("five hour")
+    }
+
+    private static func isWeeklyBucket(_ bucket: QuotaBucket) -> Bool {
+        let win = bucket.window?.lowercased()
+        return win == "7d"
+            || win == "weekly"
+            || bucket.id.localizedCaseInsensitiveContains("weekly")
+            || bucket.id.localizedCaseInsensitiveContains("7d")
+            || bucket.label.localizedCaseInsensitiveContains("weekly")
+            || bucket.label.localizedCaseInsensitiveContains("7d")
     }
 }
 

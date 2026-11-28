@@ -37,23 +37,40 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     func update(snapshot: QuotaSnapshot?, showPercentage: Bool) {
         guard let button = statusItem.button else { return }
 
-        let fraction = snapshot?.headlineBucket?.remainingFraction
+        let primaryBucket = snapshot?.headlineBucket
+        let secondaryBucket = snapshot?.secondaryHeadlineBucket
         let hasError = snapshot?.errorMessage != nil && (snapshot?.groups.isEmpty ?? true)
-        button.image = drawGaugeImage(fraction: fraction, hasError: hasError)
 
-        if showPercentage {
-            if let percent = snapshot?.headlinePercent {
-                button.title = " \(percent)%"
-            } else {
-                button.title = " --%"
-            }
-        } else {
+        if let primary = primaryBucket, let secondary = secondaryBucket {
+            button.image = drawDualGaugeImage(
+                outerFraction: primary.remainingFraction,
+                innerFraction: secondary.remainingFraction,
+                topPercent: primary.remainingPercent,
+                bottomPercent: secondary.remainingPercent,
+                showPercentage: showPercentage
+            )
             button.title = ""
+        } else {
+            button.image = drawGaugeImage(fraction: primaryBucket?.remainingFraction, hasError: hasError)
+            if showPercentage {
+                if let percent = primaryBucket?.remainingPercent {
+                    button.title = " \(percent)%"
+                } else {
+                    button.title = " --%"
+                }
+            } else {
+                button.title = ""
+            }
         }
 
-        if let bucket = snapshot?.headlineBucket {
-            let reset = bucket.formattedResetCountdown().map { " (resets \($0))" } ?? ""
-            button.toolTip = "Agy Usage: \(bucket.label) \(bucket.remainingPercent)% left\(reset)"
+        if let primary = primaryBucket {
+            let primaryReset = primary.formattedResetCountdown().map { " (resets \($0))" } ?? ""
+            if let secondary = secondaryBucket {
+                let secondaryReset = secondary.formattedResetCountdown().map { " (resets \($0))" } ?? ""
+                button.toolTip = "Agy Usage: \(primary.label) \(primary.remainingPercent)%\(primaryReset) | \(secondary.label) \(secondary.remainingPercent)%\(secondaryReset)"
+            } else {
+                button.toolTip = "Agy Usage: \(primary.label) \(primary.remainingPercent)% left\(primaryReset)"
+            }
         } else if let err = snapshot?.errorMessage {
             button.toolTip = "Agy Usage: \(err)"
         } else {
@@ -156,6 +173,97 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     @objc private func menuQuit() {
         onQuit()
+    }
+
+    private func drawDualGaugeImage(
+        outerFraction: Double,
+        innerFraction: Double,
+        topPercent: Int,
+        bottomPercent: Int,
+        showPercentage: Bool
+    ) -> NSImage {
+        let height: CGFloat = 20
+        let ringSize: CGFloat = 18
+        let gap: CGFloat = 3.5
+
+        let topText = "\(topPercent)%" as NSString
+        let bottomText = "\(bottomPercent)%" as NSString
+        let topAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold),
+            .foregroundColor: NSColor.labelColor
+        ]
+        let bottomAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .medium),
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.68)
+        ]
+
+        let topSize = showPercentage ? topText.size(withAttributes: topAttrs) : .zero
+        let bottomSize = showPercentage ? bottomText.size(withAttributes: bottomAttrs) : .zero
+        let textWidth = showPercentage ? ceil(max(topSize.width, bottomSize.width)) : 0
+        let totalWidth = showPercentage ? (ringSize + gap + textWidth) : ringSize
+
+        let image = NSImage(size: NSSize(width: totalWidth, height: height), flipped: false) { _ in
+            let center = NSPoint(x: ringSize / 2.0, y: height / 2.0)
+
+            // Outer ring: 5h
+            let outerRadius: CGFloat = 7.2
+            let outerLineWidth: CGFloat = 2.0
+            NSColor.labelColor.withAlphaComponent(0.24).setStroke()
+            let outerTrack = NSBezierPath()
+            outerTrack.appendArc(withCenter: center, radius: outerRadius, startAngle: 0, endAngle: 360)
+            outerTrack.lineWidth = outerLineWidth
+            outerTrack.stroke()
+
+            let clampedOuter = min(max(outerFraction, 0.02), 1.0)
+            NSColor.labelColor.setStroke()
+            let outerArc = NSBezierPath()
+            outerArc.appendArc(
+                withCenter: center,
+                radius: outerRadius,
+                startAngle: 90,
+                endAngle: 90 - CGFloat(clampedOuter * 360.0),
+                clockwise: true
+            )
+            outerArc.lineWidth = outerLineWidth
+            outerArc.lineCapStyle = .round
+            outerArc.stroke()
+
+            // Inner ring: Weekly
+            let innerRadius: CGFloat = 3.8
+            let innerLineWidth: CGFloat = 1.8
+            NSColor.labelColor.withAlphaComponent(0.20).setStroke()
+            let innerTrack = NSBezierPath()
+            innerTrack.appendArc(withCenter: center, radius: innerRadius, startAngle: 0, endAngle: 360)
+            innerTrack.lineWidth = innerLineWidth
+            innerTrack.stroke()
+
+            let clampedInner = min(max(innerFraction, 0.02), 1.0)
+            NSColor.labelColor.withAlphaComponent(0.72).setStroke()
+            let innerArc = NSBezierPath()
+            innerArc.appendArc(
+                withCenter: center,
+                radius: innerRadius,
+                startAngle: 90,
+                endAngle: 90 - CGFloat(clampedInner * 360.0),
+                clockwise: true
+            )
+            innerArc.lineWidth = innerLineWidth
+            innerArc.lineCapStyle = .round
+            innerArc.stroke()
+
+            if showPercentage {
+                let textX = ringSize + gap
+                // In non-flipped coordinates (y=0 at bottom, y=height at top):
+                let topY = height - topSize.height + 0.5
+                let bottomY: CGFloat = 0.0
+                topText.draw(at: NSPoint(x: textX, y: topY), withAttributes: topAttrs)
+                bottomText.draw(at: NSPoint(x: textX, y: bottomY), withAttributes: bottomAttrs)
+            }
+
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     private func drawGaugeImage(fraction: Double?, hasError: Bool) -> NSImage {
