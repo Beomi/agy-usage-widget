@@ -9,6 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "2"
     CODE_SIGN_IDENTITY: "-"
     CODE_SIGN_STYLE: Manual
     DEVELOPMENT_TEAM: ""
@@ -31,6 +33,9 @@ targets:
       - path: Sources/AgyUsageApp
     info:
       path: Config/App-Info.plist
+      properties:
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
     entitlements:
       path: Config/MainApp.entitlements
     settings:
@@ -58,6 +63,9 @@ targets:
       - path: Sources/AgyUsageWidgetExtension
     info:
       path: Config/Widget-Info.plist
+      properties:
+        CFBundleShortVersionString: "1.1"
+        CFBundleVersion: "2"
     entitlements:
       path: Config/WidgetExtension.entitlements
     settings:
