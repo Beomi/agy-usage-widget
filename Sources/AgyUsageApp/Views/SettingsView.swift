@@ -80,7 +80,7 @@ struct SettingsView: View {
             .font(.system(size: 11.5))
             .toggleStyle(.checkbox)
 
-            Text("Sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` when running `agy`. Queries quota via `agy -p '/usage' --output-format json` without reading tokens or calling internal APIs.")
+            Text("Sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
