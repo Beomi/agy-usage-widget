@@ -203,6 +203,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var pollingIntervalSeconds: Int
     /// Optional explicit path to the `agy` binary. Empty string uses automatic discovery.
     public var customCLIPath: String
+    /// Passes `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` when spawning the `agy` subprocess.
+    public var forceFileTokenStorage: Bool
     public var showFloatingWidget: Bool
     public var showPercentageInMenuBar: Bool
     public var autoUpdateEnabled: Bool
@@ -210,12 +212,14 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public init(
         pollingIntervalSeconds: Int = 300,
         customCLIPath: String = "",
+        forceFileTokenStorage: Bool = true,
         showFloatingWidget: Bool = false,
         showPercentageInMenuBar: Bool = true,
         autoUpdateEnabled: Bool = true
     ) {
         self.pollingIntervalSeconds = pollingIntervalSeconds
         self.customCLIPath = customCLIPath
+        self.forceFileTokenStorage = forceFileTokenStorage
         self.showFloatingWidget = showFloatingWidget
         self.showPercentageInMenuBar = showPercentageInMenuBar
         self.autoUpdateEnabled = autoUpdateEnabled
@@ -224,6 +228,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case pollingIntervalSeconds
         case customCLIPath
+        case forceFileTokenStorage
         case showFloatingWidget
         case showPercentageInMenuBar
         case autoUpdateEnabled
@@ -240,6 +245,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
             self.pollingIntervalSeconds = max(0, decodedInterval)
         }
         self.customCLIPath = try container.decodeIfPresent(String.self, forKey: .customCLIPath) ?? defaults.customCLIPath
+        self.forceFileTokenStorage = try container.decodeIfPresent(Bool.self, forKey: .forceFileTokenStorage) ?? defaults.forceFileTokenStorage
         self.showFloatingWidget = try container.decodeIfPresent(Bool.self, forKey: .showFloatingWidget) ?? defaults.showFloatingWidget
         self.showPercentageInMenuBar = try container.decodeIfPresent(Bool.self, forKey: .showPercentageInMenuBar) ?? defaults.showPercentageInMenuBar
         self.autoUpdateEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? defaults.autoUpdateEnabled

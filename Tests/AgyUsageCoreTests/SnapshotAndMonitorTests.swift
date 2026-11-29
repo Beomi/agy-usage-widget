@@ -83,17 +83,21 @@ final class SnapshotAndMonitorTests: XCTestCase {
         let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(legacyJSON.utf8))
         XCTAssertEqual(decoded.pollingIntervalSeconds, 300)
         XCTAssertTrue(decoded.showFloatingWidget)
+        XCTAssertTrue(decoded.forceFileTokenStorage)
 
-        let manualJSON = #"{"pollingIntervalSeconds":0}"#
+        let manualJSON = #"{"pollingIntervalSeconds":0,"forceFileTokenStorage":false}"#
         let decodedManual = try JSONDecoder().decode(AppSettings.self, from: Data(manualJSON.utf8))
         XCTAssertEqual(decodedManual.pollingIntervalSeconds, 0)
+        XCTAssertFalse(decodedManual.forceFileTokenStorage)
     }
 
     @MainActor
     func testUsageMonitorRefreshSuccessAndStaleRetentionOnError() async {
         actor FailFlag {
             var shouldFail = false
+            var capturedEnvs: [[String: String]] = []
             func set(_ value: Bool) { shouldFail = value }
+            func recordEnv(_ env: [String: String]) { capturedEnvs.append(env) }
         }
         let flag = FailFlag()
 
@@ -116,7 +120,8 @@ final class SnapshotAndMonitorTests: XCTestCase {
         }
         """#.utf8)
 
-        let executor = StubCLIExecutor { _, _, _ in
+        let executor = StubCLIExecutor { _, _, extraEnv, _ in
+            await flag.recordEnv(extraEnv)
             if await flag.shouldFail {
                 return AgyCLIResult(exitCode: 1, stdout: Data(), stderr: Data("temporary failure".utf8))
             }
@@ -146,6 +151,16 @@ final class SnapshotAndMonitorTests: XCTestCase {
         XCTAssertNil(monitor.lastError)
         XCTAssertEqual(monitor.snapshot?.headlinePercent, 79)
         XCTAssertEqual(monitor.detectedCLIPath, "/usr/local/bin/agy")
+
+        // Disable forceFileTokenStorage and verify env is omitted on next refresh
+        monitor.settings.forceFileTokenStorage = false
+        await monitor.performRefresh()
+
+        let recorded = await flag.capturedEnvs
+        XCTAssertEqual(recorded, [
+            ["AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"],
+            [:]
+        ])
 
         // Simulate transient CLI error -> stale groups are retained while errorMessage is surfaced
         await flag.set(true)

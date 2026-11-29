@@ -74,6 +74,7 @@ public final class UsageMonitor: ObservableObject {
     public func updateSettings(_ mutate: (inout AppSettings) -> Void) {
         let previousInterval = settings.pollingIntervalSeconds
         let previousCLIPath = settings.customCLIPath
+        let previousForceFileTokenStorage = settings.forceFileTokenStorage
 
         mutate(&settings)
         settings.save(to: defaults)
@@ -87,6 +88,8 @@ public final class UsageMonitor: ObservableObject {
                 await refreshCLIStatus()
                 refreshNow()
             }
+        } else if settings.forceFileTokenStorage != previousForceFileTokenStorage {
+            refreshNow()
         }
     }
 
@@ -110,7 +113,8 @@ public final class UsageMonitor: ObservableObject {
         let currentSettings = settings
         do {
             let freshSnapshot = try await cliClient.fetchQuotaSnapshot(
-                customCLIPath: currentSettings.customCLIPath
+                customCLIPath: currentSettings.customCLIPath,
+                forceFileTokenStorage: currentSettings.forceFileTokenStorage
             )
             let previousHeadline = snapshot?.headlinePercent
             let headlineChanged = previousHeadline != freshSnapshot.headlinePercent

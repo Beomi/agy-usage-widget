@@ -73,7 +73,14 @@ struct SettingsView: View {
                 .controlSize(.small)
             }
 
-            Text("Queries quota via `agy -p '/usage' --output-format json` without reading tokens or calling internal APIs.")
+            Toggle("Force file token storage", isOn: Binding(
+                get: { monitor.settings.forceFileTokenStorage },
+                set: { val in monitor.updateSettings { $0.forceFileTokenStorage = val } }
+            ))
+            .font(.system(size: 11.5))
+            .toggleStyle(.checkbox)
+
+            Text("Sets `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` when running `agy`. Queries quota via `agy -p '/usage' --output-format json` without reading tokens or calling internal APIs.")
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

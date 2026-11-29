@@ -16,6 +16,7 @@ public protocol AgyCLIExecuting: Sendable {
     func execute(
         executablePath: String,
         arguments: [String],
+        extraEnvironment: [String: String],
         timeoutSeconds: Int
     ) async throws -> AgyCLIResult
 }
@@ -27,6 +28,7 @@ public struct ProcessAgyCLIExecutor: AgyCLIExecuting {
     public func execute(
         executablePath: String,
         arguments: [String],
+        extraEnvironment: [String: String] = [:],
         timeoutSeconds: Int
     ) async throws -> AgyCLIResult {
         try await withCheckedThrowingContinuation { continuation in
@@ -53,6 +55,9 @@ public struct ProcessAgyCLIExecutor: AgyCLIExecuting {
                         }
                     }
                 env["PATH"] = mergedPaths.joined(separator: ":")
+                for (key, value) in extraEnvironment {
+                    env[key] = value
+                }
                 process.environment = env
 
                 let stdoutPipe = Pipe()
@@ -172,7 +177,10 @@ public actor AgyCLIClient {
         return nil
     }
 
-    public func fetchQuotaSnapshot(customCLIPath: String = "") async throws -> QuotaSnapshot {
+    public func fetchQuotaSnapshot(
+        customCLIPath: String = "",
+        forceFileTokenStorage: Bool = true
+    ) async throws -> QuotaSnapshot {
         let trimmedCustom = customCLIPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let executablePath = resolveExecutablePath(customPath: trimmedCustom) else {
             let searched = trimmedCustom.isEmpty ? standardSearchPaths() : [expandTilde(trimmedCustom)]
@@ -184,10 +192,14 @@ public actor AgyCLIClient {
             "--output-format", "json",
             "--print-timeout", "\(timeoutSeconds)s"
         ]
+        let extraEnvironment: [String: String] = forceFileTokenStorage
+            ? ["AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"]
+            : [:]
 
         let result = try await executor.execute(
             executablePath: executablePath,
             arguments: arguments,
+            extraEnvironment: extraEnvironment,
             timeoutSeconds: timeoutSeconds
         )
 

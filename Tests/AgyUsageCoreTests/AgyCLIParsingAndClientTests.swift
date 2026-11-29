@@ -110,9 +110,10 @@ final class AgyCLIParsingAndClientTests: XCTestCase {
     }
 
     func testCLIClientExecutesOfficialCommandAndParsesSnapshot() async throws {
-        let fakeExecutor = StubCLIExecutor { executable, args, timeout in
+        let fakeExecutor = StubCLIExecutor { executable, args, extraEnv, timeout in
             XCTAssertEqual(executable, "/Users/test/.local/bin/agy")
             XCTAssertEqual(args, ["-p", "/usage", "--output-format", "json", "--print-timeout", "15s"])
+            XCTAssertEqual(extraEnv, ["AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"])
             XCTAssertEqual(timeout, 15)
             return AgyCLIResult(exitCode: 0, stdout: Data(Self.sampleCLIOutput.utf8))
         }
@@ -130,8 +131,38 @@ final class AgyCLIParsingAndClientTests: XCTestCase {
         XCTAssertEqual(snapshot.secondaryHeadlineBucket?.remainingPercent, 74)
     }
 
+    func testCLIClientOmitsForceFileTokenStorageEnvWhenDisabled() async throws {
+        let fakeExecutor = StubCLIExecutor { _, _, extraEnv, _ in
+            XCTAssertTrue(extraEnv.isEmpty)
+            return AgyCLIResult(exitCode: 0, stdout: Data(Self.sampleCLIOutput.utf8))
+        }
+
+        let client = AgyCLIClient(
+            executor: fakeExecutor,
+            fileExists: { $0 == "/Users/test/.local/bin/agy" },
+            homeDirectory: URL(fileURLWithPath: "/Users/test"),
+            environment: [:]
+        )
+
+        let snapshot = try await client.fetchQuotaSnapshot(forceFileTokenStorage: false)
+        XCTAssertEqual(snapshot.headlinePercent, 96)
+    }
+
+    func testProcessExecutorPassesExtraEnvironmentToSubprocess() async throws {
+        let executor = ProcessAgyCLIExecutor()
+        let result = try await executor.execute(
+            executablePath: "/usr/bin/env",
+            arguments: [],
+            extraEnvironment: ["AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1"],
+            timeoutSeconds: 5
+        )
+        XCTAssertEqual(result.exitCode, 0)
+        let output = String(data: result.stdout, encoding: .utf8) ?? ""
+        XCTAssertTrue(output.split(separator: "\n").contains("AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1"))
+    }
+
     func testCLIClientThrowsWhenBinaryNotFound() async {
-        let fakeExecutor = StubCLIExecutor { _, _, _ in
+        let fakeExecutor = StubCLIExecutor { _, _, _, _ in
             XCTFail("Executor should not be called when binary is missing")
             return AgyCLIResult(exitCode: 0, stdout: Data())
         }
@@ -158,7 +189,7 @@ final class AgyCLIParsingAndClientTests: XCTestCase {
     }
 
     func testCLIClientSurfacesNonZeroExitCode() async {
-        let fakeExecutor = StubCLIExecutor { _, _, _ in
+        let fakeExecutor = StubCLIExecutor { _, _, _, _ in
             AgyCLIResult(exitCode: 1, stdout: Data(), stderr: Data("Please sign in with agy".utf8))
         }
 
@@ -181,9 +212,14 @@ final class AgyCLIParsingAndClientTests: XCTestCase {
 }
 
 struct StubCLIExecutor: AgyCLIExecuting {
-    let handler: @Sendable (String, [String], Int) async throws -> AgyCLIResult
+    let handler: @Sendable (String, [String], [String: String], Int) async throws -> AgyCLIResult
 
-    func execute(executablePath: String, arguments: [String], timeoutSeconds: Int) async throws -> AgyCLIResult {
-        try await handler(executablePath, arguments, timeoutSeconds)
+    func execute(
+        executablePath: String,
+        arguments: [String],
+        extraEnvironment: [String: String],
+        timeoutSeconds: Int
+    ) async throws -> AgyCLIResult {
+        try await handler(executablePath, arguments, extraEnvironment, timeoutSeconds)
     }
 }
