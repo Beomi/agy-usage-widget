@@ -50,7 +50,6 @@ targets:
     dependencies:
       - target: AgyUsageWidgetExtension
         embed: true
-      - sdk: libsqlite3.tbd
       - sdk: WidgetKit.framework
       - sdk: ServiceManagement.framework
 

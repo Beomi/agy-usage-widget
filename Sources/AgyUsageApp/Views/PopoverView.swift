@@ -160,27 +160,26 @@ struct PopoverView: View {
     private var emptyStateCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "person.badge.key")
+                Image(systemName: "terminal")
                     .font(.system(size: 16))
                     .foregroundStyle(.secondary)
-                Text("Connect an Account")
+                Text("Waiting for agy CLI")
                     .font(.system(size: 13, weight: .semibold))
             }
-            Text("Use your Mac's existing Antigravity/Gemini CLI session automatically, or sign in with your own Google OAuth client.")
+            Text("Agy Usage queries quota using the official `agy` CLI (`agy -p '/usage' --output-format json`). Make sure `agy` is installed and signed in.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
-                Button("Use Computer Auth") {
-                    monitor.updateSettings { $0.authMode = .computerAuto }
+                Button("Refresh Now") {
+                    monitor.refreshNow()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
 
-                Button("Google OAuth Setup") {
+                Button("Open Settings") {
                     showSettings = true
-                    monitor.updateSettings { $0.authMode = .independentOAuth }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -244,11 +243,12 @@ struct PopoverView: View {
         if let email = monitor.snapshot?.accountEmail, !email.isEmpty {
             return email
         }
-        return monitor.settings.authMode.displayName
+        return "Official agy CLI"
     }
 
     private var intervalLabel: String {
         let secs = monitor.settings.pollingIntervalSeconds
+        if secs <= 0 { return "Manual" }
         if secs < 60 { return "\(secs)s" }
         return "\(secs / 60)m"
     }

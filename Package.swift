@@ -15,10 +15,7 @@ let package = Package(
     targets: [
         .target(
             name: "AgyUsageCore",
-            path: "Sources/AgyUsageCore",
-            linkerSettings: [
-                .linkedLibrary("sqlite3")
-            ]
+            path: "Sources/AgyUsageCore"
         ),
         .testTarget(
             name: "AgyUsageCoreTests",

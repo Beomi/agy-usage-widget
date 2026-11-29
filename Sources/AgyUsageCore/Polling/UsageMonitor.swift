@@ -1,20 +1,16 @@
 import Combine
 import Foundation
 
-/// Low-overhead polling engine driving 1-minute quota refreshes and persisting the latest snapshot.
+/// Low-overhead polling engine querying quota via the official `agy` CLI and persisting the latest snapshot.
 @MainActor
 public final class UsageMonitor: ObservableObject {
     @Published public private(set) var snapshot: QuotaSnapshot?
     @Published public private(set) var isRefreshing: Bool = false
     @Published public private(set) var lastError: String?
-    @Published public private(set) var isOAuthSignedIn: Bool = false
-    @Published public private(set) var hasOAuthClientConfig: Bool = false
-    @Published public private(set) var detectedComputerSources: [String] = []
+    @Published public private(set) var detectedCLIPath: String?
     @Published public var settings: AppSettings
 
-    private let computerAuth: ComputerAuthProvider
-    private let googleOAuth: GoogleOAuthProvider
-    private let apiClient: QuotaAPIClient
+    private let cliClient: AgyCLIClient
     private let snapshotStore: SnapshotStore
     private let defaults: UserDefaults
     private let onSnapshotUpdated: ((QuotaSnapshot, Bool) -> Void)?
@@ -27,18 +23,14 @@ public final class UsageMonitor: ObservableObject {
     public init(
         settings: AppSettings? = nil,
         defaults: UserDefaults = .standard,
-        computerAuth: ComputerAuthProvider = ComputerAuthProvider(),
-        googleOAuth: GoogleOAuthProvider = GoogleOAuthProvider(),
-        apiClient: QuotaAPIClient = QuotaAPIClient(),
+        cliClient: AgyCLIClient = AgyCLIClient(),
         snapshotStore: SnapshotStore = .shared,
         onSnapshotUpdated: ((QuotaSnapshot, Bool) -> Void)? = nil
     ) {
         let loadedSettings = settings ?? AppSettings.load(from: defaults)
         self.settings = loadedSettings
         self.defaults = defaults
-        self.computerAuth = computerAuth
-        self.googleOAuth = googleOAuth
-        self.apiClient = apiClient
+        self.cliClient = cliClient
         self.snapshotStore = snapshotStore
         self.onSnapshotUpdated = onSnapshotUpdated
         self.snapshot = snapshotStore.load()
@@ -51,7 +43,7 @@ public final class UsageMonitor: ObservableObject {
 
     public func start() {
         Task {
-            await refreshAuthStatus()
+            await refreshCLIStatus()
         }
         rescheduleTimer()
         refreshNow()
@@ -74,16 +66,14 @@ public final class UsageMonitor: ObservableObject {
         guard isPausedForSleep else { return }
         isPausedForSleep = false
         rescheduleTimer()
-        refreshNow()
+        if settings.pollingIntervalSeconds > 0 {
+            refreshNow()
+        }
     }
 
     public func updateSettings(_ mutate: (inout AppSettings) -> Void) {
         let previousInterval = settings.pollingIntervalSeconds
-        let previousAuthMode = settings.authMode
-        let previousSource = settings.computerSource
-        let previousKeychain = settings.allowSystemKeychainLookup
-        let previousChannel = settings.endpointChannel
-        let previousProject = settings.customProjectId
+        let previousCLIPath = settings.customCLIPath
 
         mutate(&settings)
         settings.save(to: defaults)
@@ -92,54 +82,16 @@ public final class UsageMonitor: ObservableObject {
             rescheduleTimer()
         }
 
-        if settings.authMode != previousAuthMode
-            || settings.computerSource != previousSource
-            || settings.allowSystemKeychainLookup != previousKeychain
-            || settings.endpointChannel != previousChannel
-            || settings.customProjectId != previousProject {
+        if settings.customCLIPath != previousCLIPath {
             Task {
-                await computerAuth.clearCache()
-                await apiClient.clearCache()
-                await refreshAuthStatus()
+                await refreshCLIStatus()
                 refreshNow()
             }
         }
     }
 
-    public func refreshAuthStatus() async {
-        let signedIn = await googleOAuth.hasSignedInToken()
-        let hasConfig = await googleOAuth.loadClientConfig() != nil
-        let sources = await computerAuth.detectedSourcesSummary(
-            allowSystemKeychainLookup: settings.allowSystemKeychainLookup
-        )
-        isOAuthSignedIn = signedIn
-        hasOAuthClientConfig = hasConfig
-        detectedComputerSources = sources
-    }
-
-    public func loadOAuthClientConfig() async -> OAuthClientConfig? {
-        await googleOAuth.loadClientConfig()
-    }
-
-    public func saveOAuthClientConfig(_ config: OAuthClientConfig) async throws {
-        try await googleOAuth.saveClientConfig(config)
-        await refreshAuthStatus()
-    }
-
-    public func signInWithGoogle(openURL: @escaping @Sendable (URL) -> Void) async throws {
-        _ = try await googleOAuth.signIn(openURL: openURL)
-        await apiClient.clearCache()
-        await refreshAuthStatus()
-        updateSettings { $0.authMode = .independentOAuth }
-    }
-
-    public func signOutGoogle() async {
-        await googleOAuth.signOut()
-        await apiClient.clearCache()
-        await refreshAuthStatus()
-        if settings.authMode == .independentOAuth {
-            lastError = AuthError.notSignedIn.errorDescription
-        }
+    public func refreshCLIStatus() async {
+        detectedCLIPath = await cliClient.resolveExecutablePath(customPath: settings.customCLIPath)
     }
 
     public func refreshNow() {
@@ -157,7 +109,9 @@ public final class UsageMonitor: ObservableObject {
 
         let currentSettings = settings
         do {
-            let freshSnapshot = try await fetchWithAuthRetry(settings: currentSettings)
+            let freshSnapshot = try await cliClient.fetchQuotaSnapshot(
+                customCLIPath: currentSettings.customCLIPath
+            )
             let previousHeadline = snapshot?.headlinePercent
             let headlineChanged = previousHeadline != freshSnapshot.headlinePercent
             let fifteenMinutesElapsed = Date().timeIntervalSince(lastWidgetReloadAt) >= 15 * 60
@@ -182,7 +136,6 @@ public final class UsageMonitor: ObservableObject {
                     accountEmail: existing.accountEmail,
                     tierName: existing.tierName,
                     projectId: existing.projectId,
-                    authMode: currentSettings.authMode,
                     resolvedSourceLabel: existing.resolvedSourceLabel,
                     groups: existing.groups,
                     errorMessage: message
@@ -193,8 +146,7 @@ public final class UsageMonitor: ObservableObject {
             } else {
                 let emptyError = QuotaSnapshot(
                     fetchedAt: Date(),
-                    authMode: currentSettings.authMode,
-                    resolvedSourceLabel: currentSettings.authMode.displayName,
+                    resolvedSourceLabel: "agy CLI",
                     groups: [],
                     errorMessage: message
                 )
@@ -203,50 +155,23 @@ public final class UsageMonitor: ObservableObject {
                 onSnapshotUpdated?(emptyError, false)
             }
         }
-        await refreshAuthStatus()
-    }
-
-    private func fetchWithAuthRetry(settings: AppSettings) async throws -> QuotaSnapshot {
-        let initialToken = try await resolveToken(settings: settings, forceRefresh: false)
-        do {
-            return try await apiClient.fetchQuotaSnapshot(
-                token: initialToken,
-                settings: settings,
-                authMode: settings.authMode
-            )
-        } catch QuotaAPIError.unauthorized {
-            let refreshedToken = try await resolveToken(settings: settings, forceRefresh: true)
-            return try await apiClient.fetchQuotaSnapshot(
-                token: refreshedToken,
-                settings: settings,
-                authMode: settings.authMode
-            )
-        }
-    }
-
-    private func resolveToken(settings: AppSettings, forceRefresh: Bool) async throws -> OAuthToken {
-        switch settings.authMode {
-        case .computerAuto:
-            return try await computerAuth.resolveToken(
-                preferredSource: settings.computerSource,
-                allowSystemKeychainLookup: settings.allowSystemKeychainLookup,
-                forceRefresh: forceRefresh
-            )
-        case .independentOAuth:
-            return try await googleOAuth.validAccessToken(forceRefresh: forceRefresh)
-        }
+        await refreshCLIStatus()
     }
 
     private func rescheduleTimer() {
         timer?.cancel()
         timer = nil
 
-        let interval = max(15, settings.pollingIntervalSeconds)
+        guard settings.pollingIntervalSeconds > 0 else {
+            return
+        }
+
+        let interval = max(60, settings.pollingIntervalSeconds)
         let newTimer = DispatchSource.makeTimerSource(queue: .main)
         newTimer.schedule(
             deadline: .now() + .seconds(interval),
             repeating: .seconds(interval),
-            leeway: .seconds(5)
+            leeway: .seconds(10)
         )
         newTimer.setEventHandler { [weak self] in
             self?.refreshNow()

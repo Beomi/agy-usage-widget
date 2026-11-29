@@ -19,11 +19,7 @@ final class SnapshotAndMonitorTests: XCTestCase {
         let store = SnapshotStore(baseDirectoryURL: tempDir)
         let snapshot = QuotaSnapshot(
             fetchedAt: Date(timeIntervalSince1970: 1_795_000_000),
-            accountEmail: "user@example.com",
-            tierName: "Ultra",
-            projectId: "proj-1",
-            authMode: .computerAuto,
-            resolvedSourceLabel: "Antigravity CLI",
+            resolvedSourceLabel: "agy CLI",
             groups: [
                 QuotaGroup(
                     id: "gemini",
@@ -43,22 +39,20 @@ final class SnapshotAndMonitorTests: XCTestCase {
 
         try store.save(snapshot)
         let loaded = store.load()
-        XCTAssertEqual(loaded?.accountEmail, "user@example.com")
+        XCTAssertEqual(loaded?.resolvedSourceLabel, "agy CLI")
         XCTAssertEqual(loaded?.headlinePercent, 83)
-        XCTAssertEqual(loaded?.tierName, "Ultra")
     }
 
     func testHeadlineAndWeeklyBucketSelection() {
         let dualSnapshot = QuotaSnapshot(
-            authMode: .computerAuto,
-            resolvedSourceLabel: "Antigravity CLI",
+            resolvedSourceLabel: "agy CLI",
             groups: [
                 QuotaGroup(
                     id: "gemini",
                     displayName: "Gemini Models",
                     buckets: [
                         QuotaBucket(id: "gemini-5h", label: "5h Limit", remainingFraction: 0.72, window: "5h"),
-                        QuotaBucket(id: "gemini-weekly", label: "Weekly Limit", remainingFraction: 0.41, window: "7d")
+                        QuotaBucket(id: "gemini-weekly", label: "Weekly Limit", remainingFraction: 0.41, window: "weekly")
                     ]
                 )
             ]
@@ -69,14 +63,13 @@ final class SnapshotAndMonitorTests: XCTestCase {
         XCTAssertEqual(dualSnapshot.secondaryHeadlineBucket?.id, "gemini-weekly")
 
         let weeklyOnlySnapshot = QuotaSnapshot(
-            authMode: .computerAuto,
-            resolvedSourceLabel: "Antigravity CLI",
+            resolvedSourceLabel: "agy CLI",
             groups: [
                 QuotaGroup(
                     id: "gemini",
                     displayName: "Gemini Models",
                     buckets: [
-                        QuotaBucket(id: "gemini-weekly", label: "Weekly Limit", remainingFraction: 0.41, window: "7d")
+                        QuotaBucket(id: "gemini-weekly", label: "Weekly Limit", remainingFraction: 0.41, window: "weekly")
                     ]
                 )
             ]
@@ -85,122 +78,81 @@ final class SnapshotAndMonitorTests: XCTestCase {
         XCTAssertNil(weeklyOnlySnapshot.secondaryHeadlineBucket)
     }
 
-    @MainActor
-    func testUsageMonitorRefreshSuccessAndStaleRetentionOnError() async throws {
-        let credPath = tempDir.appendingPathComponent("antigravity-oauth-token")
-        try Data(#"{"access_token":"ya29.monitor-token"}"#.utf8).write(to: credPath)
+    func testLegacySettingsPollingIntervalMigratesUpToFiveMinutes() throws {
+        let legacyJSON = #"{"pollingIntervalSeconds":60,"showFloatingWidget":true,"showPercentageInMenuBar":true,"autoUpdateEnabled":true}"#
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(decoded.pollingIntervalSeconds, 300)
+        XCTAssertTrue(decoded.showFloatingWidget)
 
-        let paths = ComputerAuthProvider.SearchPaths(
-            antigravityCLIToken: credPath,
-            geminiCLICredentials: tempDir.appendingPathComponent("missing1"),
-            antigravityIDEDatabases: [tempDir.appendingPathComponent("missing2")],
-            gcloudADC: tempDir.appendingPathComponent("missing3")
+        let manualJSON = #"{"pollingIntervalSeconds":0}"#
+        let decodedManual = try JSONDecoder().decode(AppSettings.self, from: Data(manualJSON.utf8))
+        XCTAssertEqual(decodedManual.pollingIntervalSeconds, 0)
+    }
+
+    @MainActor
+    func testUsageMonitorRefreshSuccessAndStaleRetentionOnError() async {
+        actor FailFlag {
+            var shouldFail = false
+            func set(_ value: Bool) { shouldFail = value }
+        }
+        let flag = FailFlag()
+
+        let successPayload = Data(#"""
+        {
+          "status": "SUCCESS",
+          "command": {
+            "name": "usage",
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "buckets": [
+                    {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.79}
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """#.utf8)
+
+        let executor = StubCLIExecutor { _, _, _ in
+            if await flag.shouldFail {
+                return AgyCLIResult(exitCode: 1, stdout: Data(), stderr: Data("temporary failure".utf8))
+            }
+            return AgyCLIResult(exitCode: 0, stdout: successPayload)
+        }
+
+        let cliClient = AgyCLIClient(
+            executor: executor,
+            fileExists: { $0 == "/usr/local/bin/agy" },
+            homeDirectory: URL(fileURLWithPath: "/Users/test"),
+            environment: [:]
         )
 
-        let session = MockURLProtocol.makeSession()
-        let computerAuth = ComputerAuthProvider(paths: paths, keychain: MockKeychain(), session: session)
-        let apiClient = QuotaAPIClient(session: session)
         let store = SnapshotStore(baseDirectoryURL: tempDir)
         let suiteName = "AgyMonitorTest-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        MockURLProtocol.handler = { request in
-            let url = request.url!.absoluteString
-            if url.contains("userinfo") {
-                return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(#"{"email":"m@example.com"}"#.utf8))
-            }
-            if url.contains("loadCodeAssist") {
-                return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(#"{"cloudaicompanionProject":"p-1"}"#.utf8))
-            }
-            return (
-                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
-                Data(#"{"groups":[{"groupId":"gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.79,"window":"5h"}]}]}"#.utf8)
-            )
-        }
-
         let monitor = UsageMonitor(
-            settings: AppSettings(authMode: .computerAuto, pollingIntervalSeconds: 60),
+            settings: AppSettings(pollingIntervalSeconds: 300),
             defaults: defaults,
-            computerAuth: computerAuth,
-            apiClient: apiClient,
+            cliClient: cliClient,
             snapshotStore: store
         )
 
         await monitor.performRefresh()
         XCTAssertNil(monitor.lastError)
         XCTAssertEqual(monitor.snapshot?.headlinePercent, 79)
+        XCTAssertEqual(monitor.detectedCLIPath, "/usr/local/bin/agy")
 
-        // Simulate transient server error -> stale groups are retained while errorMessage is surfaced
-        MockURLProtocol.handler = { request in
-            return (
-                HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: nil, headerFields: nil)!,
-                Data(#"{"error":{"message":"Service Unavailable"}}"#.utf8)
-            )
-        }
+        // Simulate transient CLI error -> stale groups are retained while errorMessage is surfaced
+        await flag.set(true)
 
         await monitor.performRefresh()
         XCTAssertNotNil(monitor.lastError)
         XCTAssertEqual(monitor.snapshot?.headlinePercent, 79)
         XCTAssertNotNil(monitor.snapshot?.errorMessage)
-    }
-
-    @MainActor
-    func testUsageMonitorRetries401AfterTokenRefresh() async throws {
-        let credPath = tempDir.appendingPathComponent("oauth_creds.json")
-        try Data(#"{"access_token":"ya29.stale","refresh_token":"1//r","client_id":"cid","expiry_date":4102444800000}"#.utf8)
-            .write(to: credPath)
-
-        let paths = ComputerAuthProvider.SearchPaths(
-            antigravityCLIToken: tempDir.appendingPathComponent("missing1"),
-            geminiCLICredentials: credPath,
-            antigravityIDEDatabases: [tempDir.appendingPathComponent("missing2")],
-            gcloudADC: tempDir.appendingPathComponent("missing3")
-        )
-
-        let session = MockURLProtocol.makeSession()
-        let computerAuth = ComputerAuthProvider(paths: paths, keychain: MockKeychain(), session: session)
-        let apiClient = QuotaAPIClient(session: session)
-        let store = SnapshotStore(baseDirectoryURL: tempDir)
-        let suiteName = "AgyMonitor401Test-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        var quotaCalls = 0
-        MockURLProtocol.handler = { request in
-            let url = request.url!.absoluteString
-            if url.contains("oauth2.googleapis.com/token") {
-                return (
-                    HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
-                    Data(#"{"access_token":"ya29.fresh","expires_in":3600,"token_type":"Bearer"}"#.utf8)
-                )
-            }
-            if url.contains("userinfo") || url.contains("loadCodeAssist") {
-                return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
-            }
-            quotaCalls += 1
-            if quotaCalls == 1 {
-                return (
-                    HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!,
-                    Data(#"{"error":{"message":"Expired"}}"#.utf8)
-                )
-            }
-            return (
-                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
-                Data(#"{"groups":[{"groupId":"gemini","buckets":[{"bucketId":"gemini-5h","remainingFraction":0.66,"window":"5h"}]}]}"#.utf8)
-            )
-        }
-
-        let monitor = UsageMonitor(
-            settings: AppSettings(authMode: .computerAuto),
-            defaults: defaults,
-            computerAuth: computerAuth,
-            apiClient: apiClient,
-            snapshotStore: store
-        )
-
-        await monitor.performRefresh()
-        XCTAssertNil(monitor.lastError)
-        XCTAssertEqual(monitor.snapshot?.headlinePercent, 66)
     }
 }

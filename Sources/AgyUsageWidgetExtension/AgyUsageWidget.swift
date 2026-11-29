@@ -12,10 +12,9 @@ struct AgyUsageProvider: TimelineProvider {
             date: Date(),
             snapshot: QuotaSnapshot(
                 fetchedAt: Date(),
-                accountEmail: "dev@example.com",
-                tierName: "Pro",
-                authMode: .computerAuto,
-                resolvedSourceLabel: "Antigravity CLI",
+                accountEmail: nil,
+                tierName: nil,
+                resolvedSourceLabel: "agy CLI",
                 groups: [
                     QuotaGroup(
                         id: "gemini",

@@ -1,71 +1,5 @@
 import Foundation
 
-/// Authentication mechanism used to query Antigravity / Gemini usage quota.
-public enum AuthMode: String, Codable, Sendable, CaseIterable, Identifiable {
-    case computerAuto = "computer_auto"
-    case independentOAuth = "independent_oauth"
-
-    public var id: String { rawValue }
-
-    public var displayName: String {
-        switch self {
-        case .computerAuto:
-            return "Computer Auth"
-        case .independentOAuth:
-            return "Google OAuth"
-        }
-    }
-}
-
-/// Specific local credential source when running in Computer Auth mode.
-public enum ComputerAuthSource: String, Codable, Sendable, CaseIterable, Identifiable {
-    case auto = "auto"
-    case antigravityCLI = "antigravity_cli"
-    case antigravityIDE = "antigravity_ide"
-    case geminiCLI = "gemini_cli"
-    case gcloudADC = "gcloud_adc"
-    case antigravityKeychain = "antigravity_keychain"
-
-    public var id: String { rawValue }
-
-    public var displayName: String {
-        switch self {
-        case .auto:
-            return "Auto-detect"
-        case .antigravityCLI:
-            return "Antigravity CLI Token"
-        case .antigravityIDE:
-            return "Antigravity IDE DB"
-        case .geminiCLI:
-            return "Gemini CLI (~/.gemini)"
-        case .gcloudADC:
-            return "gcloud ADC"
-        case .antigravityKeychain:
-            return "macOS Keychain (Opt-in)"
-        }
-    }
-}
-
-/// Backend channel preference for Cloud Code Assist quota queries.
-public enum EndpointChannel: String, Codable, Sendable, CaseIterable, Identifiable {
-    case auto = "auto"
-    case daily = "daily"
-    case production = "production"
-
-    public var id: String { rawValue }
-
-    public var displayName: String {
-        switch self {
-        case .auto:
-            return "Auto (Daily -> Prod)"
-        case .daily:
-            return "Daily"
-        case .production:
-            return "Production"
-        }
-    }
-}
-
 /// Visual health threshold for remaining quota.
 public enum QuotaStatusLevel: String, Codable, Sendable, Equatable {
     case healthy
@@ -73,7 +7,7 @@ public enum QuotaStatusLevel: String, Codable, Sendable, Equatable {
     case critical
 }
 
-/// Single rate-limit bucket (e.g., 5h window, weekly window, or per-model bucket).
+/// Single rate-limit bucket (e.g., 5h window or weekly window).
 public struct QuotaBucket: Codable, Sendable, Identifiable, Equatable {
     public let id: String
     public let label: String
@@ -143,7 +77,7 @@ public struct QuotaBucket: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
-/// Logical group of quota buckets (e.g., Gemini Models, Claude & GPT).
+/// Logical group of quota buckets (e.g., Gemini Models, Claude and GPT models).
 public struct QuotaGroup: Codable, Sendable, Identifiable, Equatable {
     public let id: String
     public let displayName: String
@@ -166,7 +100,6 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
     public let accountEmail: String?
     public let tierName: String?
     public let projectId: String?
-    public let authMode: AuthMode
     public let resolvedSourceLabel: String
     public let groups: [QuotaGroup]
     public let errorMessage: String?
@@ -176,8 +109,7 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
         accountEmail: String? = nil,
         tierName: String? = nil,
         projectId: String? = nil,
-        authMode: AuthMode,
-        resolvedSourceLabel: String,
+        resolvedSourceLabel: String = "agy CLI",
         groups: [QuotaGroup],
         errorMessage: String? = nil
     ) {
@@ -185,7 +117,6 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
         self.accountEmail = accountEmail
         self.tierName = tierName
         self.projectId = projectId
-        self.authMode = authMode
         self.resolvedSourceLabel = resolvedSourceLabel
         self.groups = groups
         self.errorMessage = errorMessage
@@ -268,49 +199,31 @@ public struct QuotaSnapshot: Codable, Sendable, Equatable {
 public struct AppSettings: Codable, Sendable, Equatable {
     public static let userDefaultsKey = "com.beomi.AgyUsageWidget.settings"
 
-    public var authMode: AuthMode
-    public var computerSource: ComputerAuthSource
-    public var allowSystemKeychainLookup: Bool
+    /// Polling interval in seconds. `0` means manual refresh only.
     public var pollingIntervalSeconds: Int
-    public var endpointChannel: EndpointChannel
-    public var customProjectId: String
-    public var customUserAgent: String
+    /// Optional explicit path to the `agy` binary. Empty string uses automatic discovery.
+    public var customCLIPath: String
     public var showFloatingWidget: Bool
     public var showPercentageInMenuBar: Bool
     public var autoUpdateEnabled: Bool
 
     public init(
-        authMode: AuthMode = .computerAuto,
-        computerSource: ComputerAuthSource = .auto,
-        allowSystemKeychainLookup: Bool = false,
-        pollingIntervalSeconds: Int = 60,
-        endpointChannel: EndpointChannel = .auto,
-        customProjectId: String = "",
-        customUserAgent: String = "antigravity/2.24.0 macos/arm64",
+        pollingIntervalSeconds: Int = 300,
+        customCLIPath: String = "",
         showFloatingWidget: Bool = false,
         showPercentageInMenuBar: Bool = true,
         autoUpdateEnabled: Bool = true
     ) {
-        self.authMode = authMode
-        self.computerSource = computerSource
-        self.allowSystemKeychainLookup = allowSystemKeychainLookup
         self.pollingIntervalSeconds = pollingIntervalSeconds
-        self.endpointChannel = endpointChannel
-        self.customProjectId = customProjectId
-        self.customUserAgent = customUserAgent
+        self.customCLIPath = customCLIPath
         self.showFloatingWidget = showFloatingWidget
         self.showPercentageInMenuBar = showPercentageInMenuBar
         self.autoUpdateEnabled = autoUpdateEnabled
     }
 
     private enum CodingKeys: String, CodingKey {
-        case authMode
-        case computerSource
-        case allowSystemKeychainLookup
         case pollingIntervalSeconds
-        case endpointChannel
-        case customProjectId
-        case customUserAgent
+        case customCLIPath
         case showFloatingWidget
         case showPercentageInMenuBar
         case autoUpdateEnabled
@@ -319,13 +232,14 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let defaults = AppSettings()
-        self.authMode = try container.decodeIfPresent(AuthMode.self, forKey: .authMode) ?? defaults.authMode
-        self.computerSource = try container.decodeIfPresent(ComputerAuthSource.self, forKey: .computerSource) ?? defaults.computerSource
-        self.allowSystemKeychainLookup = try container.decodeIfPresent(Bool.self, forKey: .allowSystemKeychainLookup) ?? defaults.allowSystemKeychainLookup
-        self.pollingIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .pollingIntervalSeconds) ?? defaults.pollingIntervalSeconds
-        self.endpointChannel = try container.decodeIfPresent(EndpointChannel.self, forKey: .endpointChannel) ?? defaults.endpointChannel
-        self.customProjectId = try container.decodeIfPresent(String.self, forKey: .customProjectId) ?? defaults.customProjectId
-        self.customUserAgent = try container.decodeIfPresent(String.self, forKey: .customUserAgent) ?? defaults.customUserAgent
+        let decodedInterval = try container.decodeIfPresent(Int.self, forKey: .pollingIntervalSeconds) ?? defaults.pollingIntervalSeconds
+        // Migrate legacy <120s polling intervals up to 300s while preserving 0 (manual).
+        if decodedInterval > 0 && decodedInterval < 120 {
+            self.pollingIntervalSeconds = defaults.pollingIntervalSeconds
+        } else {
+            self.pollingIntervalSeconds = max(0, decodedInterval)
+        }
+        self.customCLIPath = try container.decodeIfPresent(String.self, forKey: .customCLIPath) ?? defaults.customCLIPath
         self.showFloatingWidget = try container.decodeIfPresent(Bool.self, forKey: .showFloatingWidget) ?? defaults.showFloatingWidget
         self.showPercentageInMenuBar = try container.decodeIfPresent(Bool.self, forKey: .showPercentageInMenuBar) ?? defaults.showPercentageInMenuBar
         self.autoUpdateEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? defaults.autoUpdateEnabled
